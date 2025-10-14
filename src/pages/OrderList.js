@@ -2,87 +2,173 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Col, Container, Row, Spinner } from "react-bootstrap";
 import { API_BASE_URL } from "../config/config";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 function App({ user }) {
     // loading이 true이면 현재 데이터를 읽고 있는 중입니다.
     const [loading, setLoading] = useState(true);
-    
+
     // 오류 정보를 저장할 스테이트
     const [error, setError] = useState('');
 
     // 주문 목록들을 저장할 스테이트(초기 값 : 빈 배열)
     const [orders, setOrders] = useState([]);
 
-    // 다음의 hook은 사용자 정보 user가 변경될 떄 마다 rendering 됩니다.
+    // 다음의 hook은 사용자 정보 user가 변경될 때 마다 rendering 됩니다.
     useEffect(() => {
-        if(!user){
+        if (!user) {
             setError('로그인이 필요합니다.');
             setLoading(false);
         }
 
         // 스프링 부트의 OrderController의 getOrderList() 메소드 참조
-        const fethchOrders = async () => {
-            try{
+        const fetchOrders = async () => {
+            try {
                 const url = `${API_BASE_URL}/order/list`;
-                
-                // get 방식은 파라미터를 넘길 때, params라는 키를 사용하여 넘겨야 합니다.
-                // 여기서 role 관리자 유무를 판단하기 위하여 넘겨 줍니다.
-                const parameters = { params: { memberId: user.id, role : user.role}};
-                const response = await axios.get(url, parameters);
-                setOrders(response.data) ;
 
-            }catch(error){
+                // get 방식은 파라미터를 넘길 때, params라는 키를 사용하여 넘겨야 합니다.
+                // 여기서 role는 관리자 유무를 판단하기 위하여 넘겨 줍니다.
+                const parameters = { params: { memberId: user.id, role: user.role } };
+                const response = await axios.get(url, parameters);
+                setOrders(response.data);
+
+            } catch (error) {
                 setError('주문 목록을 불러 오는 데 실패하였습니다.');
                 console.log(error);
 
-            }finally{
+            } finally {
                 setLoading(false);
             };
         };
 
-        fethchOrders(); // 함수 호출
-        
+        fetchOrders(); // 함수 호출
+
     }, [user]);
 
     const navigate = useNavigate();
 
-    const deleteOrder = (deletedId) => {
-        alert(`삭제할 주문 번호 : ${deletedId}`);
-    };
-
     // 관리자를 위한 컴포넌트, 함수
     const makeAdminButton = (bean) => {
-        if(user?.role !== "ADMIN") return null ;
+        // 로그인 하지 않았으면 null을 리턴
+        if (user?.role !== "ADMIN" && user?.role !== "USER") return null;       
+        // if (!["ADMIN", "USER"].includes(user?.role)) return null;
 
-        return(
+        // `완료` 버튼을 클릭하여 `PENDING` 모드를 `COMPLETED` 모드로 변경합니다.
+        const changeStatus = async (newStatus) => {
+            try {
+                const url = `${API_BASE_URL}/order/update/status/${bean.orderId}?status=${newStatus}`;
+                await axios.put(url);
+
+                alert(`송장 번호 ${bean.orderId}의 주문 상태가 ${newStatus}으로 변경이 되었습니다.`);
+
+                // `COMPLETED` 모드로 변경되고 나면, 화면에 보이지 않습니다.
+                // bean.orderId와 동일하지 않은 항목들만 다시 rendering 합니다.
+                setOrders((previous) =>
+                    previous.filter((order) => order.orderId !== bean.orderId)
+                );
+
+            } catch (error) {
+                console.log(error);
+                alert('상태 변경(주문 완료)에 실패하였습니다.');
+            }
+        };
+
+        // `취소` 버튼을 클릭하여 `대기 상태`인 주문 내역을 취소합니다.
+        const orderCancel = async () => {
+            try {
+                const url = `${API_BASE_URL}/order/delete/${bean.orderId}`;
+                await axios.delete(url);
+
+                alert(`송장 번호 ${bean.orderId}의 주문이 취소 되었습니다.`);
+
+                // bean.orderId와 동일하지 않은 항목들만 다시 rendering 합니다.
+                setOrders((previous) =>
+                    previous.filter((order) => order.orderId !== bean.orderId)
+                );
+
+            } catch (error) {
+                console.log(error);
+                alert('주문 취소에 실패하였습니다.');
+            }
+        };
+
+        return (
             <div>
-                <Button
-                    variant="warning"
-                    size="sm"
-                    className="me-2"
-                    onClick={() => {
-                        // navigate()에 URL을 넣으면 기본적으로 현재 SPA(root) 경로를 기준으로 상대 경로를 계산해줍니다.
-                        // 따라서, 자바 스크립트의 location 객체의 href 속성을 이용하면 해결 가능합니다.
-                        window.location.href = `${API_BASE_URL}/order/update/${bean.orderId}`;
-                    }}
-                >
-                    수정
-                </Button>
+                {/* `완료` 버튼은 관리자만 볼수 있습니다. */}
+                {user?.role === 'ADMIN' && (
+                    <Button
+                        variant="success"
+                        size="sm"
+                        className="me-2"
+                        onClick={() => changeStatus('COMPLETED')}
+                    >
+                        완료
+                    </Button>
+                )}
+
                 <Button
                     variant="danger"
                     size="sm"
                     className="me-2"
-                    onClick={() => deleteOrder(bean.orderId)}
+                    onClick={() => orderCancel()}
                 >
-                    삭제
+                    취소
                 </Button>
             </div>
         );
     };
 
-    if(loading){
-        
+    // const makeAdminButton = (bean) => {
+    //     //if (user?.role !== "ADMIN") return null; // 일반 사용자는 버튼 없음
+
+    //     // 버튼 클릭 시 상태 변경
+    //     const changeStatus = async (newStatus) => {
+    //         try {
+    //             const url = `${API_BASE_URL}/order/update/status/${bean.orderId}`;
+    //             const parameters = { status: newStatus };
+
+    //             await axios.put(url, parameters);
+    //             alert(`주문 상태가 ${newStatus}로 변경되었습니다.`);
+    //             window.location.reload(); // 상태 변경 후 화면 갱신
+
+    //         } catch (error) {
+    //             console.log(error);
+    //             alert('주문 상태 변경에 실패했습니다.');
+    //         }
+    //     };
+
+    //     return (
+    //         <div className="d-flex gap-2">
+    //             <Button
+    //                 variant={bean.status === "PENDING" ? "dark" : "warning"}
+    //                 size="sm"
+    //                 disabled={bean.status === "PENDING"}
+    //                 onClick={() => changeStatus("PENDING")}
+    //             >
+    //                 대기
+    //             </Button>
+    //             <Button
+    //                 variant={bean.status === "COMPLETED" ? "dark" : "success"}
+    //                 size="sm"
+    //                 disabled={bean.status === "COMPLETED"}
+    //                 onClick={() => changeStatus("COMPLETED")}
+    //             >
+    //                 완료
+    //             </Button>
+    //             <Button
+    //                 variant={bean.status === "CANCELED" ? "dark" : "danger"}
+    //                 size="sm"
+    //                 disabled={bean.status === "CANCELED"}
+    //                 onClick={() => changeStatus("CANCELED")}
+    //             >
+    //                 취소
+    //             </Button>
+    //         </div>
+    //     );
+    // };
+
+
+    if (loading) {
         return (
             <div className="d-flex justify-content-center align-items-center p-5">
                 <Spinner animation="border" role="status">
@@ -90,12 +176,9 @@ function App({ user }) {
                 </Spinner>
             </div>
         );
-    
     }
 
-      
-    if(error){
-        
+    if (error) {
         return (
             <Container className="my-4">
                 <Alert variant="danger">{error}</Alert>
@@ -115,31 +198,28 @@ function App({ user }) {
                             <Card className="h-100 shadow-sm">
                                 <Card.Body>
                                     <div className="d-flex justify-content-between">
-                                        <Card.Title>주문 번호 : {bean.orderId} </Card.Title>
+                                        <Card.Title>주문 번호 : {bean.orderId}</Card.Title>
                                         <small className="text-muted">{bean.orderDate}</small>
                                     </div>
-                                
-                                
-                                <Card.Text>
-                                    상태 : <strong>{bean.status}</strong>
-                                </Card.Text>
-                            
-                              <ul style={{ paddingLeft: "20px" }}>
-                                {bean.orderItems.map((item, index) => (
-                                    <li key={index}>
-                                        {item.productName}({item.quantity}개)
-                                    </li>
-                                ))}
-                               
-                              </ul>
-                                {/* 관리자 전용 버튼 생성  */}
-                              {makeAdminButton(bean)}
-                            </Card.Body>
-                        </Card>
-                          
-                    </Col>
-                ))}
-                    
+
+                                    <Card.Text>
+                                        상태 : <strong>{bean.status}</strong>
+                                    </Card.Text>
+
+                                    <ul style={{ paddingLeft: "20px" }}>
+                                        {bean.orderItems.map((item, index) => (
+                                            <li key={index}>
+                                                {item.productName}({item.quantity}개)
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    {/* 관리자 전용 버튼 생성 */}
+                                    {makeAdminButton(bean)}
+                                </Card.Body>
+
+                            </Card>
+                        </Col>
+                    ))}
                 </Row>
             )}
         </Container>
